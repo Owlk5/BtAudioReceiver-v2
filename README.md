@@ -52,6 +52,10 @@ Tray icon colours: **grey** = off or not set up, **blue** = ready (the iPhone ca
 
 ## Build and run
 
+**Easiest:** double-click `Start.cmd` in the repo folder. It installs the .NET 10 SDK if it's missing, builds the app, and starts it. After that, start `artifacts\publish\BtAudioReceiver.exe` directly.
+
+Or, from a terminal:
+
 From a PowerShell prompt in the repo folder:
 
 ```powershell
