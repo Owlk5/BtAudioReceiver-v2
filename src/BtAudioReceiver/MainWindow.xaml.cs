@@ -207,7 +207,7 @@ internal partial class MainWindow : Window
         Dial.Muted = muted;
         VolumeNumber.Text = volume is null ? "--" : ((int)Math.Round(Dial.Value * 100)).ToString();
         var connected = _manager.Phones.Any(p => p.State == PhoneState.Connected);
-        VolumeCaption.Text = volume is null ? (connected ? "VOLUME N/A" : "NOT CONNECTED") : muted ? "MUTED" : "IPHONE VOLUME";
+        VolumeCaption.Text = volume is null ? (connected ? "PRESS PLAY" : "NOT CONNECTED") : muted ? "MUTED" : "IPHONE VOLUME";
         MuteButton.Content = muted ? "\uE74F" : "\uE767";
         MuteButton.ToolTip = muted ? "Unmute iPhone" : "Mute iPhone";
         MuteButton.IsEnabled = volume is not null;

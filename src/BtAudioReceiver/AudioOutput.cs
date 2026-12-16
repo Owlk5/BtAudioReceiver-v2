@@ -67,66 +67,181 @@ internal sealed class AudioOutput
 
     // ------------------------------------------------------------------ iPhone volume
     //
-    // Windows exposes a connected A2DP source (the iPhone) as a *recording* endpoint and plays it
-    // through the default output ("Listen to this device"). That endpoint has its own volume and
-    // mute, so changing them affects only the iPhone's audio, not the rest of the PC.
+    // Only the iPhone's audio is controlled, never the PC's master volume. Windows plays a connected
+    // A2DP source in one of two ways, depending on the Windows build:
+    //   1. as a *recording* endpoint played through the speakers ("Listen to this device"), or
+    //   2. as an audio *session* on the output device (a line in the Windows volume mixer).
+    // Both have their own volume, mute and level meter. We look for (1) first, then (2).
 
     // PKEY_Device_ContainerId: shared by the Bluetooth device and its audio endpoints.
     private static readonly PropertyKey ContainerIdKey = new(new Guid("8c7ed206-3f8a-4827-b3ab-ae9e1faefc6c"), 2);
 
+    private sealed class PhoneTarget
+    {
+        public AudioEndpointVolume? Endpoint { get; init; }
+        public SimpleAudioVolume? Session { get; init; }
+        public AudioMeterInformation? Meter { get; init; }
+        public string Description { get; init; } = "";
+    }
+
     private Func<IReadOnlyList<(Guid? ContainerId, string Name)>>? _connectedPhones;
-    private MMDevice? _phoneDevice;
-    private DateTime _phoneDeviceTime;
+    private PhoneTarget? _target;
+    private DateTime _targetTime;
     private DateTime _lastNotFoundLog;
+    private string _lastTargetDescription = "";
 
     /// <summary>Tells this class which phones are currently streaming (called on every lookup).</summary>
     public void SetPhoneSource(Func<IReadOnlyList<(Guid? ContainerId, string Name)>> connectedPhones) =>
         _connectedPhones = connectedPhones;
 
-    /// <summary>Forget the cached endpoint (e.g. after a phone connects or disconnects).</summary>
-    public void ResetPhoneEndpoint() => _phoneDevice = null;
+    /// <summary>Forget the cached target (e.g. after a phone connects or disconnects).</summary>
+    public void ResetPhoneEndpoint() => _target = null;
 
-    private MMDevice? PhoneEndpoint()
+    private PhoneTarget? Target()
     {
-        if (_phoneDevice is not null && (DateTime.UtcNow - _phoneDeviceTime).TotalSeconds < 2)
-            return _phoneDevice;
-        _phoneDevice = FindPhoneEndpoint();
-        _phoneDeviceTime = DateTime.UtcNow;
-        return _phoneDevice;
+        if (_target is not null && (DateTime.UtcNow - _targetTime).TotalSeconds < 2) return _target;
+        _targetTime = DateTime.UtcNow;
+        _target = FindTarget();
+        if (_target is not null && _target.Description != _lastTargetDescription)
+        {
+            _lastTargetDescription = _target.Description;
+            Log.Info($"iPhone audio: using {_target.Description}");
+        }
+        return _target;
     }
 
-    private MMDevice? FindPhoneEndpoint()
+    private PhoneTarget? FindTarget()
     {
         var phones = _connectedPhones?.Invoke() ?? Array.Empty<(Guid?, string)>();
         if (phones.Count == 0) return null;
+        return FindRecordingEndpoint(phones) ?? FindSession(phones);
+    }
 
+    private PhoneTarget? FindRecordingEndpoint(IReadOnlyList<(Guid? ContainerId, string Name)> phones)
+    {
         List<MMDevice> captures;
         try { captures = _enumerator.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active).ToList(); }
         catch (Exception ex) { Log.Error("Could not list recording endpoints", ex); return null; }
 
-        // 1. Same device container as the paired iPhone (exact match).
-        foreach (var device in captures)
-        {
-            var container = ContainerIdOf(device);
-            if (container is not null && phones.Any(p => p.ContainerId == container)) return device;
-        }
-
-        // 2. Fallback: the endpoint name contains the iPhone's name.
         foreach (var device in captures)
         {
             string name;
             try { name = device.FriendlyName; } catch { continue; }
-            if (phones.Any(p => !string.IsNullOrWhiteSpace(p.Name) && name.Contains(p.Name, StringComparison.OrdinalIgnoreCase)))
-                return device;
+            var container = ContainerIdOf(device);
+            var match = (container is not null && phones.Any(p => p.ContainerId == container))
+                || phones.Any(p => !string.IsNullOrWhiteSpace(p.Name) && name.Contains(p.Name, StringComparison.OrdinalIgnoreCase));
+            if (!match) continue;
+            try
+            {
+                return new PhoneTarget
+                {
+                    Endpoint = device.AudioEndpointVolume,
+                    Meter = device.AudioMeterInformation,
+                    Description = $"recording endpoint '{name}'",
+                };
+            }
+            catch (Exception ex)
+            {
+                Log.Error($"Recording endpoint '{name}' unusable", ex);
+            }
+        }
+        return null;
+    }
+
+    private PhoneTarget? FindSession(IReadOnlyList<(Guid? ContainerId, string Name)> phones)
+    {
+        MMDevice output;
+        SessionCollection sessions;
+        try
+        {
+            output = _enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+            output.AudioSessionManager.RefreshSessions();
+            sessions = output.AudioSessionManager.Sessions;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Could not list audio sessions", ex);
+            return null;
+        }
+
+        AudioSessionControl? best = null;
+        var bestScore = 0;
+        var bestDescription = "";
+        var seen = new List<string>();
+
+        for (var i = 0; i < sessions.Count; i++)
+        {
+            try
+            {
+                var session = sessions[i];
+                if (session.IsSystemSoundsSession) continue;
+                var pid = (int)session.GetProcessID;
+                if (pid == Environment.ProcessId) continue;
+
+                var process = ProcessName(pid);
+                var display = session.DisplayName ?? "";
+                var text = $"{display} {session.IconPath} {session.GetSessionIdentifier}";
+                seen.Add($"[{process}#{pid} '{display}' {session.State}]");
+
+                var score = 0;
+                if (phones.Any(p => !string.IsNullOrWhiteSpace(p.Name) && text.Contains(p.Name, StringComparison.OrdinalIgnoreCase)))
+                    score = 4;
+                else if (ContainsAny(text, "bluetooth", "bthavctp", "bthaudio", "a2dp", "bthenum"))
+                    score = 3;
+                else if (ContainsAny(process, "audiodg", "svchost", "bthavctp", "bluetooth"))
+                    score = session.State == NAudio.CoreAudioApi.Interfaces.AudioSessionState.AudioSessionStateActive ? 2 : 1;
+
+                if (score > bestScore)
+                {
+                    best = session;
+                    bestScore = score;
+                    bestDescription = $"session {process}#{pid} '{display}' (match score {score})";
+                }
+            }
+            catch
+            {
+                // Session went away while we looked at it.
+            }
+        }
+
+        if (best is not null)
+        {
+            try
+            {
+                return new PhoneTarget
+                {
+                    Session = best.SimpleAudioVolume,
+                    Meter = best.AudioMeterInformation,
+                    Description = bestDescription,
+                };
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Matched session unusable", ex);
+            }
         }
 
         if ((DateTime.UtcNow - _lastNotFoundLog).TotalSeconds > 30)
         {
             _lastNotFoundLog = DateTime.UtcNow;
-            var names = string.Join(" | ", captures.Select(d => { try { return d.FriendlyName; } catch { return "?"; } }));
-            Log.Info($"iPhone audio endpoint not found. Recording endpoints: {names}");
+            Log.Info($"iPhone audio not found. Sessions on '{SafeName(output)}': {(seen.Count == 0 ? "none" : string.Join(" ", seen))}");
         }
         return null;
+    }
+
+    private static bool ContainsAny(string text, params string[] words) =>
+        words.Any(w => text.Contains(w, StringComparison.OrdinalIgnoreCase));
+
+    private static string ProcessName(int pid)
+    {
+        if (pid == 0) return "system";
+        try { return System.Diagnostics.Process.GetProcessById(pid).ProcessName; }
+        catch { return "?"; }
+    }
+
+    private static string SafeName(MMDevice device)
+    {
+        try { return device.FriendlyName; } catch { return "?"; }
     }
 
     private static Guid? ContainerIdOf(MMDevice device)
@@ -143,31 +258,48 @@ internal sealed class AudioOutput
         }
     }
 
-    private AudioEndpointVolume? PhoneVolume()
-    {
-        try { return PhoneEndpoint()?.AudioEndpointVolume; }
-        catch { _phoneDevice = null; return null; }
-    }
-
-    /// <summary>Live peak level (0-1) of the iPhone's audio, for the visualiser. 0 when not connected.</summary>
+    /// <summary>Live peak level (0-1) of the iPhone's audio, for the visualiser. 0 when not found.</summary>
     public float Peak
     {
         get
         {
-            try { return PhoneEndpoint()?.AudioMeterInformation.MasterPeakValue ?? 0; }
-            catch { _phoneDevice = null; return 0; }
+            try { return Target()?.Meter?.MasterPeakValue ?? 0; }
+            catch { _target = null; return 0; }
         }
     }
 
-    /// <summary>The iPhone's volume on this PC, 0-100, or null when no iPhone is connected.</summary>
+    /// <summary>The iPhone's volume on this PC, 0-100, or null when it can't be found.</summary>
     public int? Volume
     {
-        get => PhoneVolume() is { } v ? (int)Math.Round(v.MasterVolumeLevelScalar * 100) : null;
+        get
+        {
+            try
+            {
+                var t = Target();
+                if (t?.Endpoint is { } e) return (int)Math.Round(e.MasterVolumeLevelScalar * 100);
+                if (t?.Session is { } s) return (int)Math.Round(s.Volume * 100);
+            }
+            catch
+            {
+                _target = null;
+            }
+            return null;
+        }
         set
         {
-            if (value is null || PhoneVolume() is not { } v) return;
-            try { v.MasterVolumeLevelScalar = Math.Clamp(value.Value, 0, 100) / 100f; }
-            catch (Exception ex) { Log.Error("Could not set iPhone volume", ex); }
+            if (value is null) return;
+            var level = Math.Clamp(value.Value, 0, 100) / 100f;
+            try
+            {
+                var t = Target();
+                if (t?.Endpoint is { } e) e.MasterVolumeLevelScalar = level;
+                else if (t?.Session is { } s) s.Volume = level;
+            }
+            catch (Exception ex)
+            {
+                _target = null;
+                Log.Error("Could not set iPhone volume", ex);
+            }
         }
     }
 
@@ -176,14 +308,29 @@ internal sealed class AudioOutput
     {
         get
         {
-            try { return PhoneVolume()?.Mute ?? false; }
-            catch { return false; }
+            try
+            {
+                var t = Target();
+                return t?.Endpoint?.Mute ?? t?.Session?.Mute ?? false;
+            }
+            catch
+            {
+                return false;
+            }
         }
         set
         {
-            if (PhoneVolume() is not { } v) return;
-            try { v.Mute = value; }
-            catch (Exception ex) { Log.Error("Could not change iPhone mute", ex); }
+            try
+            {
+                var t = Target();
+                if (t?.Endpoint is { } e) e.Mute = value;
+                else if (t?.Session is { } s) s.Mute = value;
+            }
+            catch (Exception ex)
+            {
+                _target = null;
+                Log.Error("Could not change iPhone mute", ex);
+            }
         }
     }
 
