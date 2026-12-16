@@ -46,11 +46,14 @@ If Windows says "Windows protected your PC", click **More info → Run anyway** 
 2. **Pair the iPhone once.** On the PC open *Settings → Bluetooth & devices* and leave that page open
    (Windows is only discoverable while it's open). On the iPhone open *Settings → Bluetooth*, tap the
    PC's name, and confirm that the 6-digit code matches on both screens.
-3. **Run the app** (`BtAudioReceiver.exe`). A grey speaker icon appears in the tray. If it's hidden, use
-   the `^` arrow and drag it to the taskbar.
-4. Click the icon → your iPhone → **Allow and connect**. The icon turns **green** while audio is playing.
-5. **Next time**, either click the icon → iPhone → *Connect*, or on the iPhone open Control Center →
-   the AirPlay/audio-output icon on the music tile → pick the PC (it's listed as a Bluetooth device).
+3. **Run the app** (`BtAudioReceiver.exe`). Its window opens and shows your paired iPhone.
+4. Click **Allow and connect** under your iPhone. The status turns green and audio from the iPhone plays on the PC.
+5. **Next time**, click **Connect** in the window, or on the iPhone open Control Center → the audio-output
+   icon on the music tile → pick the PC.
+
+Closing the window keeps the receiver running in the tray: **left-click** the speaker icon near the clock
+to reopen the window, or **right-click** it for a quick menu. When Windows starts the app at sign-in
+(*Start with Windows*), it stays in the tray without opening the window.
 
 Tray icon colours: **grey** = off or not set up, **blue** = ready (the iPhone can connect),
 **green** = connected, **red** = Bluetooth is off or there's a problem.
@@ -127,6 +130,7 @@ Logs: tray menu → *Open log file* (`%LOCALAPPDATA%\BtAudioReceiver\log.txt`).
   and re-enables it 1.5 s later. It also handles wake from sleep and a 15 s health check (Bluetooth
   radio state, watcher restart).
 - `AudioOutput.cs` lists outputs, switches the Windows default device (`IPolicyConfig`), and sets volume and mute (NAudio).
+- `MainForm.cs` is the main window (status, Connect/Disconnect, output device, volume, settings).
 - `TrayApp.cs` is the tray icon and menu, notifications and power events.
 
 ## Not verified yet

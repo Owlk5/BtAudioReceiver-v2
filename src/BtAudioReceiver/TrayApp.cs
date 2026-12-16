@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Reflection;
 using Microsoft.Win32;
 
 namespace BtAudioReceiver;
@@ -18,7 +17,9 @@ internal sealed class TrayApp : ApplicationContext
     private readonly TrackBar _volumeSlider;
     private readonly ToolStripControlHost _volumeHost;
     private readonly SynchronizationContext _ui;
+    private readonly MainForm _form;
     private bool _syncingVolume;
+    private bool _toldAboutTray;
 
     public TrayApp()
     {
@@ -56,12 +57,15 @@ internal sealed class TrayApp : ApplicationContext
             ContextMenuStrip = _menu,
             Visible = true,
         };
-        _tray.MouseUp += (_, e) =>
+        // Left click opens the window; right click opens the menu.
+        _tray.MouseUp += (_, e) => { if (e.Button == MouseButtons.Left) _form!.ShowAndActivate(); };
+
+        _form = new MainForm(_manager, _audio, _settings, SwitchOutputAsync, CurrentStatus, ExitApp);
+        _form.HiddenToTray += () =>
         {
-            // Open the same menu on left click too (NotifyIcon only does this for right click).
-            if (e.Button == MouseButtons.Left)
-                typeof(NotifyIcon).GetMethod("ShowContextMenu", BindingFlags.Instance | BindingFlags.NonPublic)
-                    ?.Invoke(_tray, null);
+            if (_toldAboutTray) return;
+            _toldAboutTray = true;
+            Notify("Still running", "The receiver keeps working in the tray. Click the speaker icon near the clock to open it again.");
         };
 
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
@@ -74,9 +78,11 @@ internal sealed class TrayApp : ApplicationContext
         _ = _manager.ReconcileAsync();
         UpdateTray();
 
-        if (_settings.AllowedDeviceIds.Count == 0)
-            Notify("Set up your iPhone",
-                "Pair your iPhone with this PC over Bluetooth, then click this tray icon and choose \"Allow and connect\".");
+        // Started by Windows at sign-in: stay in the tray. Started by the user: show the window.
+        if (!Environment.GetCommandLineArgs().Contains("--startup", StringComparer.OrdinalIgnoreCase))
+            _form.ShowAndActivate();
+        else if (_settings.AllowedDeviceIds.Count == 0)
+            Notify("Set up your iPhone", "Click the speaker icon near the clock to set up your iPhone.");
     }
 
     // ------------------------------------------------------------------ tray state
@@ -103,6 +109,7 @@ internal sealed class TrayApp : ApplicationContext
         var tip = $"{AppName}\n{text}";
         _tray.Text = tip.Length > 63 ? tip[..63] : tip; // Windows limit for tray tooltips.
         if (_menu.Visible) RebuildMenu();
+        _form.RequestRefresh();
     }
 
     private void OnStreamingChanged(Phone phone, bool streaming)
@@ -124,9 +131,13 @@ internal sealed class TrayApp : ApplicationContext
         foreach (var item in _menu.Items.Cast<ToolStripItem>().Where(i => i != _volumeHost).ToList()) item.Dispose();
         _menu.Items.Clear();
 
+        var open = new ToolStripMenuItem("Open Bluetooth Audio Receiver", null, (_, _) => _form.ShowAndActivate());
+        open.Font = new Font(_menu.Font, FontStyle.Bold);
+        _menu.Items.Add(open);
+        _menu.Items.Add(new ToolStripSeparator());
+
         var (status, _) = CurrentStatus();
         var header = new ToolStripMenuItem(status) { Enabled = false };
-        header.Font = new Font(_menu.Font, FontStyle.Bold);
         _menu.Items.Add(header);
         _menu.Items.Add(new ToolStripMenuItem($"iPhone sees this PC as: {System.Net.Dns.GetHostName()}") { Enabled = false });
         _menu.Items.Add(new ToolStripSeparator());
@@ -282,7 +293,7 @@ internal sealed class TrayApp : ApplicationContext
         }, null);
     }
 
-    private static void OpenUri(string target)
+    internal static void OpenUri(string target)
     {
         try { Process.Start(new ProcessStartInfo(target) { UseShellExecute = true }); }
         catch (Exception ex) { Log.Error($"Could not open {target}", ex); }
@@ -293,6 +304,9 @@ internal sealed class TrayApp : ApplicationContext
         SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         _healthTimer.Stop();
         _manager.Dispose();
+        _form.AllowClose = true;
+        _form.Close();
+        _form.Dispose();
         _tray.Visible = false;
         _tray.Dispose();
         ExitThread();
