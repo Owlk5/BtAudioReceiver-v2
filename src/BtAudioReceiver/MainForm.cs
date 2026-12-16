@@ -161,10 +161,10 @@ internal sealed class MainForm : Form
         var bottom = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 16, 0, 0) };
         var log = new Button { Text = "Open log file", AutoSize = true };
         log.Click += (_, _) => TrayApp.OpenUri(Log.FilePath);
-        var exit = new Button { Text = "Exit app", AutoSize = true };
-        exit.Click += (_, _) => _exit();
+        var exitButton = new Button { Text = "Exit app", AutoSize = true };
+        exitButton.Click += (_, _) => _exit();
         bottom.Controls.Add(log);
-        bottom.Controls.Add(exit);
+        bottom.Controls.Add(exitButton);
         root.Controls.Add(bottom);
 
         root.Controls.Add(new Label
@@ -181,6 +181,7 @@ internal sealed class MainForm : Form
     }
 
     /// <summary>Set when the app is really exiting, so closing is not turned into hiding.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public bool AllowClose { get; set; }
 
     /// <summary>Raised when the user closes the window and it goes to the tray.</summary>
