@@ -6,6 +6,8 @@
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
     <UseWindowsForms>true</UseWindowsForms>
+    <!-- WPF draws the main window; WinForms provides the tray icon. -->
+    <UseWPF>true</UseWPF>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
@@ -18,6 +20,12 @@
     <!-- Lets the project build from a non-Windows machine (e.g. CI on Linux); the app itself only runs on Windows. -->
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- WinForms and WPF both define Point, Color, Button, ... so WinForms namespaces are imported per file instead. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
 
   <ItemGroup>
     <!-- MIT licensed. Used only for listing output devices and endpoint volume (Core Audio). -->

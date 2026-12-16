@@ -71,6 +71,34 @@ internal sealed class AudioOutput
         catch { return null; }
     }
 
+    private MMDevice? _meterDevice;
+    private DateTime _meterDeviceTime;
+
+    /// <summary>
+    /// Current peak level (0-1) of everything playing on the default output device. Polled ~30 times
+    /// a second by the window's visualiser; the device lookup is cached for a second to keep it cheap.
+    /// </summary>
+    public float Peak
+    {
+        get
+        {
+            try
+            {
+                if (_meterDevice is null || (DateTime.UtcNow - _meterDeviceTime).TotalSeconds > 1)
+                {
+                    _meterDevice = _enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+                    _meterDeviceTime = DateTime.UtcNow;
+                }
+                return _meterDevice.AudioMeterInformation.MasterPeakValue;
+            }
+            catch
+            {
+                _meterDevice = null;
+                return 0;
+            }
+        }
+    }
+
     /// <summary>Master volume of the default output device, 0-100, or null if there is no device.</summary>
     public int? Volume
     {

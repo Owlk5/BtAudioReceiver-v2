@@ -130,7 +130,8 @@ Logs: tray menu → *Open log file* (`%LOCALAPPDATA%\BtAudioReceiver\log.txt`).
   and re-enables it 1.5 s later. It also handles wake from sleep and a 15 s health check (Bluetooth
   radio state, watcher restart).
 - `AudioOutput.cs` lists outputs, switches the Windows default device (`IPolicyConfig`), and sets volume and mute (NAudio).
-- `MainForm.cs` is the main window (status, Connect/Disconnect, output device, volume, settings).
+- `MainWindow.xaml` + `.cs` is the main window (WPF): status, Connect/Disconnect, output chips, settings.
+- `VolumeDial.cs` is the volume dial: drag the ring, scroll or use arrow keys; the halo of bars pulses with the live output level.
 - `TrayApp.cs` is the tray icon and menu, notifications and power events.
 
 ## Not verified yet

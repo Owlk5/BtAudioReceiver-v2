@@ -1,3 +1,5 @@
+using System.Windows.Forms;
+
 namespace BtAudioReceiver;
 
 internal static class Program
@@ -28,7 +30,9 @@ internal static class Program
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Error("Unhandled exception", e.ExceptionObject as Exception);
         TaskScheduler.UnobservedTaskException += (_, e) => { Log.Error("Unobserved task exception", e.Exception); e.SetObserved(); };
 
-        ApplicationConfiguration.Initialize();
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.Run(new TrayApp());
         Log.Info("Exited");
     }

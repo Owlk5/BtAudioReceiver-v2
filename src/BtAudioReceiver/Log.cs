@@ -1,3 +1,5 @@
+using System.IO;
+
 namespace BtAudioReceiver;
 
 /// <summary>Tiny append-only log in %LOCALAPPDATA%\BtAudioReceiver\log.txt (rotated at 1 MB).</summary>

@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Drawing;
+using System.Windows.Forms;
 using Microsoft.Win32;
 
 namespace BtAudioReceiver;
@@ -17,7 +19,7 @@ internal sealed class TrayApp : ApplicationContext
     private readonly TrackBar _volumeSlider;
     private readonly ToolStripControlHost _volumeHost;
     private readonly SynchronizationContext _ui;
-    private readonly MainForm _form;
+    private readonly MainWindow _form;
     private bool _syncingVolume;
     private bool _toldAboutTray;
 
@@ -60,7 +62,7 @@ internal sealed class TrayApp : ApplicationContext
         // Left click opens the window; right click opens the menu.
         _tray.MouseUp += (_, e) => { if (e.Button == MouseButtons.Left) _form!.ShowAndActivate(); };
 
-        _form = new MainForm(_manager, _audio, _settings, SwitchOutputAsync, CurrentStatus, ExitApp);
+        _form = new MainWindow(_manager, _audio, _settings, SwitchOutputAsync, CurrentStatus, ExitApp);
         _form.HiddenToTray += () =>
         {
             if (_toldAboutTray) return;
@@ -306,7 +308,6 @@ internal sealed class TrayApp : ApplicationContext
         _manager.Dispose();
         _form.AllowClose = true;
         _form.Close();
-        _form.Dispose();
         _tray.Visible = false;
         _tray.Dispose();
         ExitThread();
