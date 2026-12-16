@@ -9,6 +9,11 @@ Nothing is installed on the iPhone. Windows' own Bluetooth stack receives and de
 This app decides **which phones are allowed**, connects and reconnects them, and gives you a tray
 menu for status, output device, volume and start-with-Windows.
 
+## Download
+
+**[Download BtAudioReceiver.exe](../../releases/latest/download/BtAudioReceiver.exe)** and double-click it. Nothing else is needed.
+If Windows says "Windows protected your PC", click **More info → Run anyway** (the app isn't code-signed). Then follow [Setup](#setup) from step 2.
+
 ## What works and what doesn't
 
 | | |

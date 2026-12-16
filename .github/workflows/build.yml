@@ -1,9 +1,18 @@
 name: build
 
+# Every push builds the app (download it from the run's "Artifacts").
+# Publishing a GitHub Release also attaches BtAudioReceiver.exe and the installer to that release,
+# so this link always downloads the newest version:
+#   https://github.com/<you>/<repo>/releases/latest/download/BtAudioReceiver.exe
 on:
   push:
   pull_request:
   workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: write # needed to attach files to a release
 
 jobs:
   windows:
@@ -30,5 +39,13 @@ jobs:
         with:
           name: BtAudioReceiver
           path: |
+            artifacts/publish/BtAudioReceiver.exe
+            artifacts/BtAudioReceiver-Setup-*.exe
+
+      - name: Attach to release
+        if: github.event_name == 'release'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
             artifacts/publish/BtAudioReceiver.exe
             artifacts/BtAudioReceiver-Setup-*.exe
