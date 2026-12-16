@@ -18,6 +18,8 @@ internal sealed class Phone
 {
     public required string Id { get; init; }
     public string Name { get; set; } = "";
+    /// <summary>Windows "container" of the physical device; its audio endpoint shares this ID.</summary>
+    public Guid? ContainerId { get; set; }
     public PhoneState State { get; set; }
     public string? LastError { get; set; }
     public AudioPlaybackConnection? Connection { get; set; }
@@ -35,6 +37,8 @@ internal sealed class Phone
 /// </summary>
 internal sealed class ConnectionManager : IDisposable
 {
+    private const string ContainerIdProperty = "System.Devices.ContainerId";
+
     private readonly Settings _settings;
     private readonly SynchronizationContext _ui;
     private readonly Dictionary<string, Phone> _phones = new();
@@ -70,7 +74,8 @@ internal sealed class ConnectionManager : IDisposable
     {
         StopWatcher();
         // Matches paired Bluetooth devices that can send A2DP audio (phones, tablets, PCs).
-        var watcher = DeviceInformation.CreateWatcher(AudioPlaybackConnection.GetDeviceSelector());
+        var watcher = DeviceInformation.CreateWatcher(AudioPlaybackConnection.GetDeviceSelector(),
+            new[] { ContainerIdProperty });
         watcher.Added += (_, info) => Post(() => OnAdded(info));
         watcher.Updated += (_, update) => Post(() => OnUpdated(update));
         watcher.Removed += (_, update) => Post(() => OnRemoved(update.Id));
@@ -114,6 +119,8 @@ internal sealed class ConnectionManager : IDisposable
             _phones[info.Id] = phone;
         }
         phone.Name = string.IsNullOrWhiteSpace(info.Name) ? "Unnamed device" : info.Name;
+        if (info.Properties.TryGetValue(ContainerIdProperty, out var container) && container is Guid containerId)
+            phone.ContainerId = containerId;
         Log.Info($"Paired audio source: {phone.Name} (allowed: {IsAllowed(phone)})");
         Raise();
 

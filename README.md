@@ -24,6 +24,7 @@ If Windows says "Windows protected your PC", click **More info → Run anyway** 
 | ✅ Only your iPhone | The phone must be paired (6-digit code shown on both screens) **and** allowed in this app. Other paired devices are ignored |
 | ⚠️ Name shown on the iPhone | This is the **Windows PC name**. Windows doesn't allow spaces, so "My Pc" isn't possible. Use `My-Pc` or `MyPc` (see Setup) |
 | ⚠️ Choosing the output device | Windows plays Bluetooth audio on the *default* output. The menu switches the Windows default, using an undocumented but long-stable Windows interface |
+| ✅ Volume and mute affect only the iPhone | Windows treats the connected iPhone as a recording device that it plays through your speakers. The app changes that device's level, so other PC sounds stay as they are |
 | ⚠️ Quality | Bluetooth audio is lossy (SBC or AAC, negotiated by Windows). It's good, not lossless |
 | ❌ Phone calls | Stay on the iPhone. Windows' receiver doesn't support the hands-free profile |
 | ❌ Track name and artwork | Not exposed by this Windows API. Not implemented rather than faked |
@@ -118,7 +119,8 @@ Logs: tray menu → *Open log file* (`%LOCALAPPDATA%\BtAudioReceiver\log.txt`).
 | "Could not create an audio connection" | The adapter or driver may not support A2DP sink. Update the Bluetooth driver from the PC or adapter maker. Test with the Store app as described in Requirements |
 | Sound plays on the wrong device | Tray → *Output device*. If audio doesn't move, Disconnect and Connect again |
 | Stutters or dropouts | Move the phone closer. Keep the Bluetooth adapter away from USB 3 ports and hubs. Use 5 GHz Wi-Fi (2.4 GHz shares the band). Update the Bluetooth driver |
-| iPhone volume buttons don't change the volume | Depends on the driver's support for absolute volume. Use the tray volume slider |
+| iPhone volume buttons don't change the volume | Depends on the driver's support for absolute volume. Use the dial |
+| Dial says "VOLUME N/A" while connected | The app couldn't find the iPhone's recording endpoint. Send the log: it lists the recording devices it saw |
 | Nothing after sleep | Wait ~5 s (the app rebuilds connections after wake). If it's still silent: *Receiver on* off and on, or Connect |
 | Unpair and start over | *Settings → Bluetooth & devices* → the iPhone → *Remove device*, and on the iPhone *Forget This Device*. Then pair again |
 
@@ -129,7 +131,7 @@ Logs: tray menu → *Open log file* (`%LOCALAPPDATA%\BtAudioReceiver\log.txt`).
   the sink so the iPhone can connect. *Connect* calls `OpenAsync()`. *Disconnect* disposes the connection
   and re-enables it 1.5 s later. It also handles wake from sleep and a 15 s health check (Bluetooth
   radio state, watcher restart).
-- `AudioOutput.cs` lists outputs, switches the Windows default device (`IPolicyConfig`), and sets volume and mute (NAudio).
+- `AudioOutput.cs` lists outputs and switches the Windows default device (`IPolicyConfig`). It finds the iPhone's recording endpoint (matched by device container ID, then by name) for iPhone-only volume, mute and the level meter (NAudio).
 - `MainWindow.xaml` + `.cs` is the main window (WPF): status, Connect/Disconnect, output chips, settings.
 - `VolumeDial.cs` is the volume dial: drag the ring, scroll or use arrow keys; the halo of bars pulses with the live output level.
 - `TrayApp.cs` is the tray icon and menu, notifications and power events.

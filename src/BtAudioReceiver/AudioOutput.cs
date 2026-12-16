@@ -65,60 +65,125 @@ internal sealed class AudioOutput
         }
     }
 
-    private AudioEndpointVolume? DefaultVolume()
+    // ------------------------------------------------------------------ iPhone volume
+    //
+    // Windows exposes a connected A2DP source (the iPhone) as a *recording* endpoint and plays it
+    // through the default output ("Listen to this device"). That endpoint has its own volume and
+    // mute, so changing them affects only the iPhone's audio, not the rest of the PC.
+
+    // PKEY_Device_ContainerId: shared by the Bluetooth device and its audio endpoints.
+    private static readonly PropertyKey ContainerIdKey = new(new Guid("8c7ed206-3f8a-4827-b3ab-ae9e1faefc6c"), 2);
+
+    private Func<IReadOnlyList<(Guid? ContainerId, string Name)>>? _connectedPhones;
+    private MMDevice? _phoneDevice;
+    private DateTime _phoneDeviceTime;
+    private DateTime _lastNotFoundLog;
+
+    /// <summary>Tells this class which phones are currently streaming (called on every lookup).</summary>
+    public void SetPhoneSource(Func<IReadOnlyList<(Guid? ContainerId, string Name)>> connectedPhones) =>
+        _connectedPhones = connectedPhones;
+
+    /// <summary>Forget the cached endpoint (e.g. after a phone connects or disconnects).</summary>
+    public void ResetPhoneEndpoint() => _phoneDevice = null;
+
+    private MMDevice? PhoneEndpoint()
     {
-        try { return _enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia).AudioEndpointVolume; }
-        catch { return null; }
+        if (_phoneDevice is not null && (DateTime.UtcNow - _phoneDeviceTime).TotalSeconds < 2)
+            return _phoneDevice;
+        _phoneDevice = FindPhoneEndpoint();
+        _phoneDeviceTime = DateTime.UtcNow;
+        return _phoneDevice;
     }
 
-    private MMDevice? _meterDevice;
-    private DateTime _meterDeviceTime;
+    private MMDevice? FindPhoneEndpoint()
+    {
+        var phones = _connectedPhones?.Invoke() ?? Array.Empty<(Guid?, string)>();
+        if (phones.Count == 0) return null;
 
-    /// <summary>
-    /// Current peak level (0-1) of everything playing on the default output device. Polled ~30 times
-    /// a second by the window's visualiser; the device lookup is cached for a second to keep it cheap.
-    /// </summary>
+        List<MMDevice> captures;
+        try { captures = _enumerator.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active).ToList(); }
+        catch (Exception ex) { Log.Error("Could not list recording endpoints", ex); return null; }
+
+        // 1. Same device container as the paired iPhone (exact match).
+        foreach (var device in captures)
+        {
+            var container = ContainerIdOf(device);
+            if (container is not null && phones.Any(p => p.ContainerId == container)) return device;
+        }
+
+        // 2. Fallback: the endpoint name contains the iPhone's name.
+        foreach (var device in captures)
+        {
+            string name;
+            try { name = device.FriendlyName; } catch { continue; }
+            if (phones.Any(p => !string.IsNullOrWhiteSpace(p.Name) && name.Contains(p.Name, StringComparison.OrdinalIgnoreCase)))
+                return device;
+        }
+
+        if ((DateTime.UtcNow - _lastNotFoundLog).TotalSeconds > 30)
+        {
+            _lastNotFoundLog = DateTime.UtcNow;
+            var names = string.Join(" | ", captures.Select(d => { try { return d.FriendlyName; } catch { return "?"; } }));
+            Log.Info($"iPhone audio endpoint not found. Recording endpoints: {names}");
+        }
+        return null;
+    }
+
+    private static Guid? ContainerIdOf(MMDevice device)
+    {
+        try
+        {
+            var props = device.Properties;
+            if (!props.Contains(ContainerIdKey)) return null;
+            return props[ContainerIdKey].Value is Guid g ? g : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private AudioEndpointVolume? PhoneVolume()
+    {
+        try { return PhoneEndpoint()?.AudioEndpointVolume; }
+        catch { _phoneDevice = null; return null; }
+    }
+
+    /// <summary>Live peak level (0-1) of the iPhone's audio, for the visualiser. 0 when not connected.</summary>
     public float Peak
     {
         get
         {
-            try
-            {
-                if (_meterDevice is null || (DateTime.UtcNow - _meterDeviceTime).TotalSeconds > 1)
-                {
-                    _meterDevice = _enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
-                    _meterDeviceTime = DateTime.UtcNow;
-                }
-                return _meterDevice.AudioMeterInformation.MasterPeakValue;
-            }
-            catch
-            {
-                _meterDevice = null;
-                return 0;
-            }
+            try { return PhoneEndpoint()?.AudioMeterInformation.MasterPeakValue ?? 0; }
+            catch { _phoneDevice = null; return 0; }
         }
     }
 
-    /// <summary>Master volume of the default output device, 0-100, or null if there is no device.</summary>
+    /// <summary>The iPhone's volume on this PC, 0-100, or null when no iPhone is connected.</summary>
     public int? Volume
     {
-        get => DefaultVolume() is { } v ? (int)Math.Round(v.MasterVolumeLevelScalar * 100) : null;
+        get => PhoneVolume() is { } v ? (int)Math.Round(v.MasterVolumeLevelScalar * 100) : null;
         set
         {
-            if (value is null || DefaultVolume() is not { } v) return;
+            if (value is null || PhoneVolume() is not { } v) return;
             try { v.MasterVolumeLevelScalar = Math.Clamp(value.Value, 0, 100) / 100f; }
-            catch (Exception ex) { Log.Error("Could not set volume", ex); }
+            catch (Exception ex) { Log.Error("Could not set iPhone volume", ex); }
         }
     }
 
+    /// <summary>Mutes only the iPhone's audio.</summary>
     public bool Muted
     {
-        get => DefaultVolume()?.Mute ?? false;
+        get
+        {
+            try { return PhoneVolume()?.Mute ?? false; }
+            catch { return false; }
+        }
         set
         {
-            if (DefaultVolume() is not { } v) return;
+            if (PhoneVolume() is not { } v) return;
             try { v.Mute = value; }
-            catch (Exception ex) { Log.Error("Could not change mute", ex); }
+            catch (Exception ex) { Log.Error("Could not change iPhone mute", ex); }
         }
     }
 

@@ -51,6 +51,10 @@ internal sealed class TrayApp : ApplicationContext
         _manager = new ConnectionManager(_settings, ui);
         _manager.Changed += UpdateTray;
         _manager.StreamingChanged += OnStreamingChanged;
+        _audio.SetPhoneSource(() => _manager.Phones
+            .Where(p => p.State == PhoneState.Connected)
+            .Select(p => (p.ContainerId, p.Name))
+            .ToList());
 
         _tray = new NotifyIcon
         {
@@ -116,6 +120,7 @@ internal sealed class TrayApp : ApplicationContext
 
     private void OnStreamingChanged(Phone phone, bool streaming)
     {
+        _audio.ResetPhoneEndpoint();
         if (streaming) Notify("Connected", $"{phone.Name} is playing through this PC.");
         else Notify("Disconnected", $"{phone.Name} stopped playing through this PC.");
     }
@@ -237,10 +242,10 @@ internal sealed class TrayApp : ApplicationContext
         _volumeSlider.Value = volume ?? 0;
         _syncingVolume = false;
         _volumeSlider.Enabled = volume is not null;
-        _menu.Items.Add(new ToolStripMenuItem(volume is null ? "Volume" : $"Volume ({volume}%)") { Enabled = false });
+        _menu.Items.Add(new ToolStripMenuItem(volume is null ? "iPhone volume (connect first)" : $"iPhone volume ({volume}%)") { Enabled = false });
         _menu.Items.Add(_volumeHost);
 
-        var mute = new ToolStripMenuItem("Mute") { Checked = _audio.Muted, CheckOnClick = true, Enabled = volume is not null };
+        var mute = new ToolStripMenuItem("Mute iPhone") { Checked = _audio.Muted, CheckOnClick = true, Enabled = volume is not null };
         mute.Click += (_, _) => _audio.Muted = mute.Checked;
         _menu.Items.Add(mute);
     }

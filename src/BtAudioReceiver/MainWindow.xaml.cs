@@ -60,6 +60,7 @@ internal partial class MainWindow : Window
         MinimizeButton.Click += (_, _) => WindowState = WindowState.Minimized;
         CloseButton.Click += (_, _) => Close();
 
+        // The dial controls only the iPhone's audio (its recording endpoint), never the PC's master volume.
         Dial.ValueChanged += v =>
         {
             _audio.Volume = (int)Math.Round(v * 100);
@@ -205,9 +206,10 @@ internal partial class MainWindow : Window
         Dial.IsEnabled = volume is not null;
         Dial.Muted = muted;
         VolumeNumber.Text = volume is null ? "--" : ((int)Math.Round(Dial.Value * 100)).ToString();
-        VolumeCaption.Text = volume is null ? "NO OUTPUT" : muted ? "MUTED" : "VOLUME";
+        var connected = _manager.Phones.Any(p => p.State == PhoneState.Connected);
+        VolumeCaption.Text = volume is null ? (connected ? "VOLUME N/A" : "NOT CONNECTED") : muted ? "MUTED" : "IPHONE VOLUME";
         MuteButton.Content = muted ? "\uE74F" : "\uE767";
-        MuteButton.ToolTip = muted ? "Unmute" : "Mute";
+        MuteButton.ToolTip = muted ? "Unmute iPhone" : "Mute iPhone";
         MuteButton.IsEnabled = volume is not null;
     }
 
@@ -221,8 +223,8 @@ internal partial class MainWindow : Window
         var streaming = _manager.Phones.Any(p => p.State == PhoneState.Connected);
         LevelText.Text = (_level > 0.01, streaming) switch
         {
-            (true, _) => "Sound is playing on this PC",
-            (false, true) => "Connected, but no sound yet. Press play on your iPhone",
+            (true, _) => "Sound from your iPhone is arriving",
+            (false, true) => "Connected, but no sound is arriving. Press play on your iPhone",
             _ => " ",
         };
     }
